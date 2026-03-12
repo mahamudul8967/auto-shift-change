@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>HR - Shift Bulk Update System</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: sans-serif; background: #f4f7f6; padding: 20px; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        .box { border: 1px solid #ddd; padding: 15px; margin-bottom: 20px; border-radius: 8px; }
+        input, select, button { padding: 10px; margin: 5px 0; border: 1px solid #ccc; border-radius: 4px; }
+        .btn-update { background: #27ae60; color: white; cursor: pointer; width: 100%; border: none; font-weight: bold; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+        th { background: #34495e; color: white; }
+        .selected-badge { background: #e8f0fe; padding: 5px; margin: 2px; display: inline-block; border-radius: 3px; font-size: 12px; border: 1px solid #b6d4fe; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Shift Auto-Selection & Date Range Update</h2>
+
+    <div class="box">
+        <h3>১. নতুন আইডি এন্ট্রি (Demo)</h3>
+        <input type="text" id="demoId" placeholder="Employee ID">
+        <input type="text" id="demoName" placeholder="Employee Name">
+        <button onclick="addDemo()">Add to Database</button>
+    </div>
+
+    <div class="box" style="border-color: #1a73e8; background: #f0f7ff;">
+        <h3>২. এক্সেল ফাইল আপলোড করুন (Auto-Select)</h3>
+        <input type="file" id="excelInput" accept=".xlsx, .xls">
+        <div id="selectionStatus" style="margin-top: 10px; font-weight: bold; color: #004085;"></div>
+        <div id="selectedContainer" style="margin-top: 10px;"></div>
+    </div>
+
+    <div class="box">
+        <h3>৩. নতুন শিফট ও ডেট সেট করুন</h3>
+        <div style="display: flex; gap: 10px;">
+            <input type="date" id="fromDate">
+            <input type="date" id="toDate">
+        </div>
+        <select id="newShift" style="width: 100%;">
+            <option value="Day">Day</option>
+            <option value="Night">Night</option>
+            <option value="General">General</option>
+        </select>
+        <button class="btn-update" onclick="applyBulkUpdate()">Save Changes</button>
+    </div>
+
+    <h3>Employee List</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>ID Number</th>
+                <th>Name</th>
+                <th>Shift</th>
+                <th>Active Range</th>
+            </tr>
+        </thead>
+        <tbody id="mainTable"></tbody>
+    </table>
+</div>
+
+<script>
+    let employees = JSON.parse(localStorage.getItem('hr_db')) || [];
+    let selectedIds = [];
+
+    // ১. ডেমো আইডি অ্যাড করা
+    function addDemo() {
+        const id = document.getElementById('demoId').value.trim();
+        const name = document.getElementById('demoName').value.trim();
+        if(!id || !name) return alert("ID and Name needed");
+        employees.push({ id, name, shift: 'General', range: '-' });
+        saveAndRender();
+        document.getElementById('demoId').value = "";
+        document.getElementById('demoName').value = "";
+    }
+
+    // ২. এক্সেল রিড করা (Header fix kora hoyeche)
+    document.getElementById('excelInput').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            const data = new Uint8Array(event.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const jsonData = XLSX.utils.sheet_to_json(sheet);
+            
+            selectedIds = [];
+            
+            jsonData.forEach(item => {
+                // "Id Number " (space thakle seta handle kora)
+                let idValue = item["Id Number"] || item["Id Number "] || item["id"] || item["ID"];
+                let id = String(idValue || "").trim();
+                
+                if (id && employees.find(emp => emp.id === id)) {
+                    if (!selectedIds.includes(id)) selectedIds.push(id);
+                }
+            });
+
+            renderSelection();
+        };
+        reader.readAsArrayBuffer(file);
+    });
+
+    function renderSelection() {
+        document.getElementById('selectionStatus').innerText = selectedIds.length + " IDs selected from Excel.";
+        const container = document.getElementById('selectedContainer');
+        container.innerHTML = selectedIds.map(id => `<span class="selected-badge">${id}</span>`).join("");
+    }
+
+    // ৩. বাল্ক আপডেট
+    function applyBulkUpdate() {
+        const shift = document.getElementById('newShift').value;
+        const from = document.getElementById('fromDate').value;
+        const to = document.getElementById('toDate').value;
+
+        if (selectedIds.length === 0) return alert("Please upload excel or select IDs first!");
+        if (!from || !to) return alert("Please select Date Range!");
+
+        selectedIds.forEach(id => {
+            let emp = employees.find(e => e.id === id);
+            if (emp) {
+                emp.shift = shift;
+                emp.range = from + " to " + to;
+            }
+        });
+
+        saveAndRender();
+        selectedIds = [];
+        renderSelection();
+        alert("Updated Successfully!");
+    }
+
+    function saveAndRender() {
+        localStorage.setItem('hr_db', JSON.stringify(employees));
+        const tbody = document.getElementById('mainTable');
+        tbody.innerHTML = "";
+        employees.forEach(emp => {
+            tbody.innerHTML += `<tr>
+                <td>${emp.id}</td>
+                <td>${emp.name}</td>
+                <td>${emp.shift}</td>
+                <td>${emp.range}</td>
+            </tr>`;
+        });
+    }
+
+    window.onload = saveAndRender;
+</script>
+
+</body>
+</html>
